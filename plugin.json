@@ -1,0 +1,14 @@
+{
+  "name": "agent-cli",
+  "displayName": "Agent CLI",
+  "version": "1.0.0-agy",
+  "description": "Call local Claude Code, DeepSeek Harness (DSH), and OpenAI Codex CLIs from Antigravity with a live side-pane MCP App workbench for streaming replies, tool logs, sessions, and follow-up turns.",
+  "homepage": "https://github.com/hzxwonder/antigravity-cli-bridge",
+  "repository": "https://github.com/hzxwonder/antigravity-cli-bridge",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "用 gpt-5.4 (high) 帮我 review 当前项目的改动",
+    "用 Claude Code 或 DeepSeek Flash 帮我分析这段代码",
+    "打开 Agent 工作台查看最近的运行会话"
+  ]
+}

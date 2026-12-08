@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "workbench": {
+      "command": "python3",
+      "args": ["-B", "${PLUGIN_ROOT}/workbench/agent_mcp.py"]
+    }
+  }
+}
