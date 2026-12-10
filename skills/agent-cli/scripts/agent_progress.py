@@ -49,6 +49,11 @@ class Progress:
         self.claude_block_index = None
         self.claude_next_stream = 0
         self.codex_messages = {}
+        self.pi_msg_seq = 0
+        self.pi_tools = {}
+        self.pi_tool_titles = {}
+        self.pi_tool_files = {}
+        self.cwd = None
         self.tool_updates = {}
         self.dsh_tools = {}
         self.emit("starting", progress_file=str(self.path))
@@ -76,6 +81,7 @@ class Progress:
         self.store = store
         self.workbench_scope = scope
         self.workbench_session_id = sid
+        self.cwd = str(cwd)
         self.emit("workbench", scope=scope, session_id=sid, auto_open=auto_open)
 
     def view(self, kind, text, *, stream=None):
@@ -512,3 +518,121 @@ def observe_codex(line, progress):
                 entries.append(f"{state}：{entry['text']}")
         if entries:
             progress.tool_log("计划更新", entries, key=("codex-plan",))
+
+
+def _pi_tool_detail(name, args):
+    if not isinstance(args, dict) or not args:
+        return None
+    if name in ("bash", "powershell") and isinstance(args.get("command"), str):
+        return f"$ {args['command']}"
+    if isinstance(args.get("path"), str):
+        return args["path"]
+    try:
+        return json.dumps(args, ensure_ascii=False)[:1500]
+    except (TypeError, ValueError):
+        return None
+
+
+def _pi_tool_summary(name, args):
+    if not isinstance(args, dict):
+        args = {}
+    if name in ("bash", "powershell"):
+        cmd = args.get("command")
+        if isinstance(cmd, str) and cmd.strip():
+            one = " ".join(cmd.split())
+            title = f"$ {one[:137]}..." if len(one) > 140 else f"$ {one}"
+            detail = f"$ {cmd}" if ("\n" in cmd or len(one) > 140) else None
+            return title, detail, None
+    path = args.get("path") if isinstance(args.get("path"), str) else ""
+    if name == "read":
+        return (f"读取 {path}" if path else "读取文件"), None, None
+    if name == "write":
+        return (f"写入 {path}" if path else "写入文件"), None, ("create", path) if path else None
+    if name == "edit":
+        return (f"编辑 {path}" if path else "编辑文件"), None, ("edit", path) if path else None
+    if name == "grep":
+        pat = args.get("pattern") if isinstance(args.get("pattern"), str) else ""
+        base = f"搜索 {pat}" if pat else "搜索代码"
+        return (f"{base} · {path}" if path else base), None, None
+    if name == "find":
+        pat = args.get("pattern") if isinstance(args.get("pattern"), str) else ""
+        base = f"查找 {pat}" if pat else "查找文件"
+        return (f"{base} · {path}" if path else base), None, None
+    if name == "ls":
+        return f"列出目录 {path or '.'}", None, None
+    return f"调用 {name}", _pi_tool_detail(name, args), None
+
+
+def _pi_result_body(result):
+    body = tool_text(result)
+    if isinstance(result, dict):
+        details = result.get("details")
+        if isinstance(details, dict) and isinstance(details.get("diff"), str) and details["diff"].strip():
+            diff = details["diff"].strip()
+            if diff not in body:
+                body = f"{body}\n\n{diff}".strip() if body else diff
+    return body
+
+
+def observe_pi(line, progress):
+    row = object_line(line)
+    kind = row.get("type")
+    if kind in ("session", "turn_start", "message_start"):
+        progress.once("connected")
+        if kind in ("turn_start", "message_start"):
+            progress.pi_msg_seq += 1
+        return
+    if kind == "message_update":
+        ev = row.get("assistantMessageEvent") or {}
+        if not isinstance(ev, dict):
+            return
+        ev_type = ev.get("type")
+        if ev_type == "text_delta":
+            delta = ev.get("delta")
+            if isinstance(delta, str) and delta:
+                if delta.strip():
+                    progress.once("first_output")
+                progress.reply(delta, stream=f"pi-{progress.pi_msg_seq}-{ev.get('contentIndex', 0)}")
+        elif ev_type == "toolcall_start":
+            tid = ev.get("id")
+            tname = ev.get("toolName") or "工具"
+            if tid:
+                progress.pi_tools[tid] = tname
+            progress.tool("tool_started", tid or tname)
+        return
+    if kind == "tool_execution_start":
+        tid = row.get("toolCallId")
+        tname = row.get("toolName") or progress.pi_tools.get(tid) or "工具"
+        if tid:
+            progress.pi_tools[tid] = tname
+        title, detail, file_info = _pi_tool_summary(tname, row.get("args"))
+        if tid:
+            progress.pi_tool_titles[tid] = title
+            if file_info and file_info[1]:
+                fkind, fpath = file_info
+                if progress.cwd and not os.path.isabs(fpath):
+                    fpath = str((Path(progress.cwd) / fpath).resolve())
+                progress.pi_tool_files[tid] = (fkind, fpath)
+        progress.tool("tool_started", tid or tname)
+        progress.tool_log(title, detail, key=("pi-tool", tid) if tid else None, live=True)
+        return
+    if kind == "tool_execution_update":
+        tid = row.get("toolCallId")
+        tname = row.get("toolName") or progress.pi_tools.get(tid) or "工具"
+        title = progress.pi_tool_titles.get(tid) or f"调用 {tname}"
+        detail = tool_text(row.get("partialResult"))
+        if detail:
+            progress.tool_log(title, detail, key=("pi-tool", tid) if tid else None, live=True)
+        return
+    if kind == "tool_execution_end":
+        tid = row.get("toolCallId")
+        tname = row.get("toolName") or progress.pi_tools.get(tid) or "工具"
+        is_err = bool(row.get("isError"))
+        base_title = progress.pi_tool_titles.get(tid) or f"调用 {tname}"
+        final_title = f"{base_title} · 失败" if is_err else base_title
+        progress.tool("tool_finished", tid or tname)
+        progress.tool_log(final_title, _pi_result_body(row.get("result")) or None,
+                          key=("pi-tool", tid) if tid else None)
+        if not is_err and tid and tid in progress.pi_tool_files:
+            fkind, fpath = progress.pi_tool_files[tid]
+            progress.tool_log("文件变更", f"{fkind}: {fpath}", key=("pi-file", tid))

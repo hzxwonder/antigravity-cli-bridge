@@ -2,15 +2,33 @@
 
 import json
 import os
+import re
 import sqlite3
 import time
 import uuid
 from pathlib import Path
 
+LEGACY_PI_NAME = re.compile(r"^(?:Gemini \(Pi\)|Pi)(?:\s+(\d+))?$")
+
+
+def format_pi_session_name(raw_name, model):
+    clean_model = str(model or "").strip()
+    if not clean_model:
+        return raw_name or "Pi"
+    text = str(raw_name or "").strip()
+    if text.startswith("Pi - "):
+        return text
+    match = LEGACY_PI_NAME.fullmatch(text)
+    if match:
+        suffix = f" {match.group(1)}" if match.group(1) else ""
+        return f"Pi - {clean_model}{suffix}"
+    return text or f"Pi - {clean_model}"
+
 AGENT_LABELS = {
     "codex": ("Codex", "Codex CLI"),
     "claude": ("Claude", "Claude Code"),
     "dsh": ("DeepSeek", "DSH"),
+    "pi": ("Pi", "Pi CLI"),
 }
 MAX_ENTRY_CHARS = 65_536
 MAX_PROMPT_CHARS = 24_000
@@ -140,6 +158,8 @@ class WorkbenchStore:
         scope = str(scope or "default")
         ts = now_ms()
         base_label, cli_label = AGENT_LABELS.get(agent, (agent, agent))
+        if agent == "pi" and str(model or "").strip():
+            base_label = f"Pi - {str(model).strip()}"
         prompt_text = (prompt or "")[:MAX_PROMPT_CHARS]
 
         self.conn.execute("BEGIN IMMEDIATE")
@@ -162,17 +182,18 @@ class WorkbenchStore:
 
             if row is not None:
                 sid = row["id"]
+                updated_name = format_pi_session_name(row["name"], model) if agent == "pi" else row["name"]
                 self.conn.execute(
                     """
                     UPDATE sessions
-                    SET model = ?, effort = ?, cwd = ?, status = 'running', busy = 1,
+                    SET name = ?, model = ?, effort = ?, cwd = ?, status = 'running', busy = 1,
                         archived = 0, updated_at = ?, error_text = NULL,
                         progress_file = COALESCE(?, progress_file),
                         terminal_session = COALESCE(?, terminal_session),
                         owner_pid = ?
                     WHERE id = ?
                     """,
-                    (model, effort, str(cwd), ts, progress_file, terminal_session, owner_pid, sid),
+                    (updated_name, model, effort, str(cwd), ts, progress_file, terminal_session, owner_pid, sid),
                 )
             else:
                 names = {
@@ -390,11 +411,12 @@ class WorkbenchStore:
                 usage = json.loads(row["usage_json"])
             except ValueError:
                 usage = None
+        name = format_pi_session_name(row["name"], row["model"]) if row["agent"] == "pi" else row["name"]
         return {
             "id": row["id"],
             "scope": row["scope"],
             "agent": row["agent"],
-            "name": row["name"],
+            "name": name,
             "cli": row["cli"],
             "model": row["model"],
             "effort": row["effort"],

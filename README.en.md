@@ -4,11 +4,11 @@
 
 # Antigravity CLI Bridge
 
-**Run OpenAI Codex CLI, Claude Code, and DeepSeek Harness inside Google Gemini Antigravity with a live side-pane MCP App workbench**
+**Run OpenAI Codex CLI, Claude Code, DeepSeek Harness, and Pi (Google Subscription / OpenAI) inside Google Gemini Antigravity with a live side-pane MCP App workbench**
 
 [![Antigravity Plugin](https://img.shields.io/badge/Google%20Gemini-Antigravity%20Plugin-4F46E5?style=flat-square&logo=google-gemini&logoColor=white)](https://github.com/hzxwonder/antigravity-cli-bridge)
 [![MCP App](https://img.shields.io/badge/MCP%20App-aux__pane%20Workbench-0EA5E9?style=flat-square)](https://github.com/hzxwonder/antigravity-cli-bridge)
-[![Agents](https://img.shields.io/badge/CLI-Codex%20%C2%B7%20Claude%20%C2%B7%20DeepSeek-10B981?style=flat-square)](#core-features)
+[![Agents](https://img.shields.io/badge/CLI-Codex%20%C2%B7%20Claude%20%C2%B7%20DeepSeek%20%C2%B7%20Pi-10B981?style=flat-square)](#core-features)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#1-prerequisites)
 [![License](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)](LICENSE)
 
@@ -24,10 +24,10 @@
 
 ## One-Sentence Prompt Install
 
-Paste this prompt into **Google Gemini Antigravity** to clone the plugin, create `.env`, refresh the MCP server, and inspect your local CLI harnesses:
+Paste this prompt into **Google Gemini Antigravity** to clone the plugin, create `.env`, refresh the MCP server, and inspect your local CLIs:
 
 ```text
-Clone https://github.com/hzxwonder/antigravity-cli-bridge into ~/.gemini/config/plugins/agent-cli, copy .env.example to .env with mode 600, refresh the agent-cli_workbench MCP server, run status to inspect codex, claude, and dsh, and guide me through any missing login or configuration.
+Clone https://github.com/hzxwonder/antigravity-cli-bridge into ~/.gemini/config/plugins/agent-cli, copy .env.example to .env with mode 600, refresh the agent-cli_workbench MCP server, run status to inspect codex, claude, dsh, and pi, ask whether I want to install pi and prioritize pi for Gemini subagents and GPT models, and save those defaults.
 ```
 
 ---
@@ -36,10 +36,10 @@ Clone https://github.com/hzxwonder/antigravity-cli-bridge into ~/.gemini/config/
 
 | Highlight | What It Delivers |
 | --- | --- |
-| **Native Antigravity Fit** | Follows Antigravity plugin and MCP App conventions directly. Each conversation keeps its own workbench view and opens changed files natively. You can quote replies into chat or send follow-up turns directly. |
-| **Built-In Live Workbench UI** | Opens the `aux_pane` workbench when an external model starts. Renders streaming Markdown replies, collapsible tool logs, token counts, cache hit rates, light/dark themes, and a collapsible three-tier sidebar. |
-| **Ready on First Install** | Installs from one Antigravity prompt. Detects installed `codex`, `claude`, and `dsh` binaries, active logins, and local default model settings automatically. |
-| **Focused Chat Context** | Streams tool logs and live output into the side-pane workbench. Returns final replies, native session IDs, and key telemetry to the main Antigravity conversation. |
+| **Native Antigravity Fit** | Follows Antigravity plugin, always-on rule (`rules/AGENTS.md`), and MCP App standards. Each conversation keeps its own workbench view and opens changed files natively. |
+| **Built-In Live Workbench UI** | Opens `aux_pane` automatically when an agent starts. Displays `Pi - <model>` cards, streaming Markdown replies, bash and file tool logs, reasoning tokens, cache hit rates, and a collapsible three-tier sidebar. |
+| **Ready to Install and Switch** | Installs from one Antigravity prompt and prompts you once per session via `ask_question` before calling GPT or Gemini subagents. Switch defaults anytime in chat with natural language. |
+| **Focused Chat Context & Quota Isolation** | Keeps full tool streams in the side pane and returns final replies and session IDs to chat. Tracks Google and OpenAI cooldowns separately in `pi-quota.json` and falls back to native Gemini or Codex CLI. |
 
 ---
 
@@ -57,26 +57,23 @@ Clone https://github.com/hzxwonder/antigravity-cli-bridge into ~/.gemini/config/
 
 ## Core Features
 
-1. **Model-Prefix Routing**
-   - `gpt`, `codex`, `o1`, `o3`, and `o4` route to **OpenAI Codex CLI** (`run codex`).
-   - `claude` routes to **Claude Code** (`run claude`).
-   - `deepseek` routes to **DeepSeek Harness** (`run dsh`).
-   - `gemini` stays native inside **Antigravity**.
-2. **Automatic Side-Pane MCP App Workbench**
-   - The CLI wrapper writes live events to a private SQLite WAL database.
-   - When a run starts, Antigravity opens the `aux_pane` workbench to show streaming Markdown replies, collapsible tool logs, token counts, and cache hit rates.
-3. **Strict Per-Conversation Isolation**
-   - Each Antigravity conversation (`ANTIGRAVITY_CONVERSATION_ID`) keeps its own workbench view and sidebar layout state.
-   - Each conversation opens with its own run list. Use the top scope selector to view an older conversation.
-4. **Collapsible and Resizable 3-Tier Sidebar**
-   - Drag the divider left past the threshold or click the collapse button to hide the sidebar. Double-click the divider to switch between rail mode and full mode.
-   - `58px–108px` (`rail`): Square provider tiles with status dots and index numbers.
-   - `109px–205px` (`compact`): Two-line rows with name, status, model, and elapsed time.
-   - `>= 206px` (`full`): Full cards with a two-line prompt preview, turn badge, search input, and status filters.
+1. **Four-CLI Routing with Per-Session Confirmation**
+   - `gpt`, `codex`, `o1`, `o3`, and `o4` run `gpt-route` and ask once per session (`ask_question`) to choose **Pi (`openai`)** or **Codex CLI**.
+   - `gemini` subagents run `gemini-route` and ask once per session to choose **Pi (Google subscription)** or native Antigravity `invoke_subagent`.
+   - `claude` routes to **Claude Code** (`run claude`) and `deepseek` routes to **DeepSeek Harness** (`run dsh`).
+   - Named CLIs (`codex` or `pi`), main-session Gemini replies, `browser`, `image-generator`, and Antigravity-only MCP subagents keep their exact target runner.
+2. **Natural-Language Default Switching & Isolated Cooldowns**
+   - Tell Antigravity in plain words to change defaults anytime (for example, "use Codex by default for GPT"). Antigravity runs `gpt-route --set-prefer-pi` or `gemini-route --set-prefer-pi` immediately.
+   - `.agent-cli/pi-quota.json` tracks Google and OpenAI cooldowns separately. When one provider hits quota limits or auth errors, `run pi` switches immediately to native Antigravity Gemini or Codex CLI.
+3. **Automatic Side-Pane MCP App Workbench**
+   - Writes live events to a private SQLite WAL database and opens `aux_pane`.
+   - Displays `Pi - <model>` labels, streaming Markdown replies, bash commands, file read/write/edit cards, clickable `文件变更` links, token counts, and reasoning token totals.
+4. **Strict Per-Conversation Isolation and 3-Tier Sidebar**
+   - Each Antigravity conversation (`ANTIGRAVITY_CONVERSATION_ID`) keeps its own run list and sidebar width state. Use the top scope selector to view an older conversation.
+   - Click collapse or drag left past the threshold to hide the sidebar, and double-click the divider to toggle views: `58px–108px` (`rail`), `109px–205px` (`compact`), and `>= 206px` (`full`).
 5. **Interactive Workflows**
-   - **Incremental DOM updates**: Streaming updates refresh only changed nodes and keep selections and expanded tool logs intact.
-   - **One-click actions**: Copy fenced code blocks or open changed files in the Antigravity file viewer. You can also quote replies into chat or send follow-up turns from the workbench.
-   - **Session resume and shell review**: `--session-id` enforces the original working directory lock. `--claude-auto-review` gates nontrivial Claude shell commands, and the wrapper redacts secrets from logs and outputs.
+   - **Incremental DOM updates**: Streaming updates refresh changed nodes and keep selections and open tool cards intact.
+   - **Session resume and shell review**: `--session-id` enforces the working directory lock across all four CLIs. `--claude-auto-review` gates nontrivial Claude shell commands, and the wrapper redacts keys and Pi OAuth tokens across outputs and logs.
 
 ---
 
@@ -116,7 +113,7 @@ chmod 600 ~/.gemini/config/plugins/agent-cli/.env
 python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py status
 ```
 
-4. Restart or refresh `agent-cli_workbench` in Antigravity **MCP Servers** settings, or start a new Antigravity conversation.
+4. Restart or refresh `agent-cli_workbench` in Antigravity **MCP Servers** settings, or start a new Antigravity conversation to load the always-on routing rule.
 
 ---
 
@@ -162,11 +159,42 @@ npm install -g @anthropic-ai/claude-code
    - **Native credentials**: Configure your DeepSeek credentials in `dsh` and keep `DSH_AUTH=auto` in `.env`.
    - **API key**: Set `DSH_AUTH=api`, `DSH_API_KEY`, and optional `DSH_BASE_URL` in `.env`. Use `provider/model` in `DSH_DEFAULT_MODEL` if two providers share the same model name.
 
+#### D. Pi CLI (`pi` · Google Subscription & OpenAI API)
+
+1. Install Pi CLI globally (requires Node.js 22.19 or later).
+
+```bash
+npm install -g @earendil-works/pi-coding-agent
+```
+
+2. Sign in to the providers you plan to use.
+   - **Google subscription (Gemini subagents)**:
+
+     ```bash
+     pi auth login google-ai-ultra
+     ```
+
+   - **OpenAI API key (GPT models)**:
+
+     ```bash
+     pi auth login openai --api-key
+     ```
+
+3. Persist default routing preferences (or switch anytime via natural language in chat).
+
+```bash
+# Prefer Pi for Gemini subagents (true or false)
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py gemini-route --set-prefer-pi true
+
+# Prefer Pi for GPT models (true or false)
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py gpt-route --set-prefer-pi true
+```
+
 ---
 
 ### 4. Configure `.env` with the Setup Wizard
 
-Run the interactive setup wizard in a local terminal. It hides API key input and saves `.env` with `0600` permissions.
+Run the interactive setup wizard in a local terminal. It hides API key input, asks whether to install Pi and prioritize Pi for Gemini and GPT, and saves `.env` with `0600` permissions.
 
 ```bash
 python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py setup
@@ -175,12 +203,12 @@ python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli
 To configure a single agent, pass `--agent`.
 
 ```bash
-python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py setup --agent codex
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py setup --agent pi
 ```
 
 | Auth Mode | Behavior |
 | --- | --- |
-| `auto` | Finds the CLI and uses native login credentials. Switches to `api` when you set `API_KEY` or `BASE_URL`. |
+| `auto` | Finds the CLI and uses native login credentials or OAuth. Switches to `api` when you set `API_KEY` or `BASE_URL`. |
 | `account` | Forces Codex and Claude Code to use account login and strips API key environment variables. |
 | `api` | Reads the API key and optional base URL from `.env` or matching environment variables. |
 
@@ -190,18 +218,31 @@ python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli
 
 ### Natural Requests in Antigravity
 
-Ask Antigravity directly and name the target CLI or model family.
+Ask Antigravity directly and name the target CLI or model family, or switch defaults in plain language.
 
 - `Use gpt-5.4 (high) to review the git diff in this repository. Report bugs only.`
 - `Ask Claude Code (sonnet) to inspect concurrency locks in src/auth/.`
 - `Use DeepSeek to explain the root cause in this error log.`
+- `Use Codex by default for GPT models.` / `Use Pi by default for Gemini subagents.`
 - `Open the Agent workbench.`
 
 ### Direct CLI Invocation
 
 ```bash
-# Check installed CLIs and resolved defaults
+# Check installed CLIs, Pi subscription status, and resolved defaults
 python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py status
+
+# Inspect Gemini subagent and GPT routing decisions
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py gemini-route --model gemini-2.5-pro --effort high
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py gpt-route --model gpt-5.4 --effort high
+
+# Run Gemini or OpenAI GPT via Pi and sync to the workbench
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py run pi \
+  --cwd /path/to/project \
+  --model gemini-2.5-pro \
+  --effort high \
+  --workbench \
+  --prompt "Inspect src/auth/ and list potential bugs."
 
 # Run Codex in read-only sandbox and sync to the workbench
 python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py run codex \
@@ -213,7 +254,7 @@ python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli
   --prompt "Review recent changes and list potential bugs."
 
 # Resume an existing native session in the same working directory
-python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py run codex \
+python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli.py run pi \
   --cwd /path/to/project \
   --session-id <NATIVE_SESSION_ID> \
   --workbench \
@@ -229,6 +270,8 @@ python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli
 ├── plugin.json                        # Antigravity plugin manifest
 ├── mcp_config.json                    # Registers the agent-cli_workbench MCP App server
 ├── .env.example                       # Sample configuration template
+├── rules/
+│   └── AGENTS.md                      # Always-on rule (per-session confirmation + default switching)
 ├── assets/
 │   ├── logo.svg                       # Plugin vector icon
 │   ├── markdown-it-15.0.3.min.js      # Bundled offline Markdown parser (MIT)
@@ -244,15 +287,15 @@ python3 -B ~/.gemini/config/plugins/agent-cli/skills/agent-cli/scripts/agent_cli
     ├── SKILL.md                       # Antigravity routing and invocation contract
     ├── references/setup.md            # Detailed configuration and review guide
     └── scripts/
-        ├── agent_cli.py               # Unified CLI wrapper
-        ├── agent_config.py            # CLI discovery, status checks, and setup wizard
-        ├── agent_progress.py          # Stream parser and tmux viewer
+        ├── agent_cli.py               # Unified CLI wrapper (claude, dsh, codex, pi)
+        ├── agent_config.py            # CLI discovery, subscription/quota checks, and setup wizard
+        ├── agent_progress.py          # Stream parser, tool cards, and tmux viewer
         ├── agent_store.py             # SQLite WAL live session store
         └── claude_review.py           # Interactive shell approval broker for Claude Code
 ```
 
-- **Local storage**: `.env`, progress logs, and `workbench.sqlite3` stay on your machine with `0600` or `0700` permissions.
-- **Secret redaction**: `agent_cli.py` and `agent_progress.py` replace configured keys and tokens with `[redacted]` across outputs, errors, progress logs, and workbench entries.
+- **Local storage**: `.env`, progress logs, `pi-quota.json`, and `workbench.sqlite3` stay on your machine with `0600` or `0700` permissions.
+- **Secret redaction**: `agent_cli.py` and `agent_progress.py` replace configured keys and Pi OAuth tokens with `[redacted]` across outputs, errors, progress logs, and workbench entries.
 - **Offline rendering**: The workbench uses the bundled `markdown-it` library to render Markdown.
 
 ---

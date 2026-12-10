@@ -44,7 +44,7 @@ TOOLS = [
     {
         "name": "agent_cli_open_workbench",
         "title": "Agent 工作台",
-        "description": "Open or focus the live Agent CLI side-pane workbench showing streaming replies, tool execution logs, token usage, and sessions for Codex, Claude Code, and DSH.",
+        "description": "Open or focus the live Agent CLI side-pane workbench showing streaming replies, tool execution logs, token usage, and sessions for Codex, Claude Code, DSH, and Pi (Gemini).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -89,7 +89,7 @@ TOOLS = [
                 "action": {"type": "string", "enum": ["archive", "unarchive", "delete", "send_turn", "save_prefs"]},
                 "session_id": {"type": "string"},
                 "scope": {"type": "string"},
-                "agent": {"type": "string", "enum": ["codex", "claude", "dsh"]},
+                "agent": {"type": "string", "enum": ["codex", "claude", "dsh", "pi"]},
                 "cwd": {"type": "string"},
                 "model": {"type": "string"},
                 "effort": {"type": "string"},

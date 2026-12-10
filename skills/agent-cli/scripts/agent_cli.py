@@ -17,9 +17,13 @@ from pathlib import Path
 
 from agent_config import (
     AGENTS, NATIVE_KEYS, NATIVE_URLS, AgentError, agent_config, api_connection,
-    dsh_settings, json_file, locked, native_status, read_env, setup, write_private,
+    clear_pi_quota_state, dsh_settings, find_cli, is_gpt_model_name, json_file, locked,
+    native_status, normalize_pi_gpt_model_and_effort, normalize_pi_model_and_effort,
+    pi_collect_secrets, pi_google_subscription_status, pi_gpt_status, pi_model_metadata,
+    pi_openai_provider, pi_provider_models, read_env, record_pi_quota_issue, setup,
+    update_env, write_private,
 )
-from agent_progress import Progress, object_line, observe_claude, observe_codex, stream_command, watch
+from agent_progress import Progress, object_line, observe_claude, observe_codex, observe_pi, stream_command, watch
 from claude_review import ReviewBroker, answer as answer_review
 
 
@@ -153,7 +157,7 @@ def run_claude(config, cwd, env, temporary, model, effort, session, prompt, time
 
 
 def run_codex(config, cwd, env, temporary, model, effort, session, prompt, timeout, progress,
-              sandbox=None):
+              sandbox=None, service_tier=None):
     api_base = ""
     if config["mode"] == "api":
         key, api_base = api_connection("codex", config)
@@ -179,6 +183,8 @@ def run_codex(config, cwd, env, temporary, model, effort, session, prompt, timeo
         ]
         if sandbox:
             command += ["-c", f"sandbox_mode={json.dumps(sandbox)}"]
+        if service_tier:
+            command += ["-c", f"service_tier={json.dumps(service_tier)}"]
         if api_base:
             command += ["-c", f"openai_base_url={json.dumps(api_base)}"]
         command += [session, "-"]
@@ -194,6 +200,8 @@ def run_codex(config, cwd, env, temporary, model, effort, session, prompt, timeo
         ]
         if sandbox:
             command += ["--sandbox", sandbox]
+        if service_tier:
+            command += ["-c", f"service_tier={json.dumps(service_tier)}"]
         if api_base:
             command += ["-c", f"openai_base_url={json.dumps(api_base)}"]
         command += ["-"]
@@ -245,6 +253,177 @@ def run_codex(config, cwd, env, temporary, model, effort, session, prompt, timeo
         output = messages[-1]
 
     return actual_id, output, usage, {}
+
+
+PI_QUOTA_PATTERNS = re.compile(
+    r"reached (?:your monthly|today's) .*?(?:allowance|limit)"
+    r"|monthly google ai ultra allowance reached"
+    r"|insufficient_quota|quota exceeded|resource_exhausted|exceeded your current quota"
+    r"|billing_hard_limit_reached|billing limit"
+    r"|rate limit exceeded.*per (?:month|day)"
+    r"|429.*(?:allowance|quota|limit)",
+    re.I,
+)
+PI_AUTH_PATTERNS = re.compile(
+    r"sign-in is no longer valid|run /login"
+    r"|does not have an eligible google ai ultra plan"
+    r"|is not available on the google ai ultra plan"
+    r"|google ai ultra plan is currently unavailable in pi"
+    r"|oauth client is not authorized|access_token_scope_insufficient"
+    r"|invalid_api_key|incorrect api key provided"
+    r"|401.*(?:api.?key|unauthorized|auth)",
+    re.I,
+)
+PI_RESET_DURATION = re.compile(r"resets in\s+(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m)?", re.I)
+
+
+def classify_pi_error(provider, text):
+    if not text:
+        return None, 0
+    is_openai = str(provider or "").lower().startswith("openai")
+    if PI_QUOTA_PATTERNS.search(text):
+        seconds = 3600
+        match = PI_RESET_DURATION.search(text)
+        if match and any(match.groups()):
+            days = int(match.group(1) or 0)
+            hours = int(match.group(2) or 0)
+            minutes = int(match.group(3) or 0)
+            seconds = min(max(days * 86400 + hours * 3600 + minutes * 60, 300), 86400 * 7)
+        reason = "pi_openai_quota_exhausted" if is_openai else "pi_quota_exhausted"
+        return ("exhausted", reason, seconds)
+    if PI_AUTH_PATTERNS.search(text):
+        reason = "pi_openai_auth_invalid" if is_openai else "pi_auth_invalid"
+        return ("auth_invalid", reason, 900)
+    return None, 0
+
+
+def _pi_message_text(message):
+    parts = []
+    for block in message.get("content") or []:
+        if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+            parts.append(block["text"])
+    return "".join(parts)
+
+
+def _normalize_pi_usage(usage):
+    if not isinstance(usage, dict):
+        return None
+    inp = int(usage.get("input") or 0)
+    cached = int(usage.get("cacheRead") or 0)
+    out = int(usage.get("output") or 0)
+    reasoning = int(usage.get("reasoning") or 0)
+    total = int(usage.get("totalTokens") or 0)
+    return {
+        "input_tokens": inp + cached,
+        "output_tokens": out,
+        "cached_input_tokens": cached,
+        "reasoning_tokens": reasoning,
+        "reasoning_output_tokens": reasoning,
+        "total_tokens": total,
+    }
+
+
+def _merge_pi_usage(total, message_usage):
+    normalized = _normalize_pi_usage(message_usage)
+    if normalized is None:
+        return total
+    if total is None:
+        return dict(normalized)
+    for key in normalized:
+        total[key] = total.get(key, 0) + normalized[key]
+    return total
+
+
+def run_pi(config, env_path, cwd, env, model, effort, session, prompt, timeout, progress,
+           provider_override=None):
+    gpt_mode = is_gpt_model_name(model)
+    if provider_override:
+        provider = provider_override
+    elif gpt_mode:
+        provider, _, _ = pi_openai_provider(config["bin"], cwd=cwd)
+    else:
+        provider = config.get("provider") or "google-ai-ultra"
+
+    if config["mode"] == "api" and not gpt_mode:
+        key, base = api_connection("pi", config)
+        env["GEMINI_API_KEY"] = key
+        if base:
+            env["GOOGLE_GEMINI_BASE_URL"] = base
+        if not provider_override and not config.get("provider"):
+            provider = "google"
+
+    available_models = pi_provider_models(provider)
+    if gpt_mode or provider.lower().startswith("openai"):
+        model_meta = pi_model_metadata(provider)
+        resolved_model, resolved_effort = normalize_pi_gpt_model_and_effort(
+            model, effort, available_models, model_meta=model_meta,
+        )
+    else:
+        resolved_model, resolved_effort, _ = normalize_pi_model_and_effort(model, effort, available_models)
+    command = [
+        config["bin"], "-p", "--mode", "json",
+        "--provider", provider,
+        "--model", resolved_model,
+    ]
+    if resolved_effort:
+        command += ["--thinking", resolved_effort]
+    if session:
+        command += ["--session-id", session]
+
+    code, stdout, stderr = run_process(command, cwd, env, prompt, timeout, progress, observe_pi)
+
+    actual_id = session
+    assistant_messages = []
+    for line in stdout.splitlines():
+        row = object_line(line)
+        kind = row.get("type")
+        if kind == "session" and isinstance(row.get("id"), str) and row["id"]:
+            actual_id = row["id"]
+        elif kind == "message_end":
+            msg = row.get("message")
+            if isinstance(msg, dict) and msg.get("role") == "assistant":
+                assistant_messages.append(msg)
+        elif kind == "agent_end" and not assistant_messages:
+            for msg in row.get("messages") or []:
+                if isinstance(msg, dict) and msg.get("role") == "assistant":
+                    assistant_messages.append(msg)
+
+    last_assistant = assistant_messages[-1] if assistant_messages else None
+    output = ""
+    for msg in reversed(assistant_messages):
+        candidate = _pi_message_text(msg)
+        if candidate.strip():
+            output = candidate
+            break
+    usage = None
+    for msg in assistant_messages:
+        usage = _merge_pi_usage(usage, msg.get("usage"))
+    stop_reason = last_assistant.get("stopReason") if isinstance(last_assistant, dict) else None
+    err_msg = last_assistant.get("errorMessage") if isinstance(last_assistant, dict) else None
+
+    if code or stop_reason in ("error", "aborted") or (not output.strip() and err_msg):
+        detail = diagnostic(err_msg, stderr)
+        classified = classify_pi_error(provider, f"{err_msg or ''}\n{stderr or ''}")
+        if classified[0] is not None:
+            q_status, q_reason, cooldown = classified
+            recorded = record_pi_quota_issue(env_path, provider, q_status, q_reason, cooldown)
+            is_gpt = gpt_mode or provider.lower().startswith("openai")
+            fallback_to = "codex" if is_gpt else "native_agy"
+            fallback_label = "Codex CLI" if is_gpt else "Antigravity 原生 Gemini subagent"
+            print("agent-cli-fallback " + json.dumps({
+                "fallback_to": fallback_to,
+                "fallback_to_native_agy": not is_gpt,
+                "agent": "pi",
+                "provider": provider,
+                "error_kind": q_reason,
+                "cooldown_until": recorded["cooldown_until"],
+            }, ensure_ascii=True), file=sys.stderr, flush=True)
+            raise AgentError(f"Pi ({provider}) 不可用，请立即降级使用 {fallback_label}。{detail}")
+        raise AgentError(f"Pi（退出 {code}）\n{detail}")
+
+    clear_pi_quota_state(env_path, provider=provider)
+    session_id = valid_session_id(actual_id, "pi")
+    return session_id, output, usage, {"provider": provider, "resolved_model": resolved_model}
 
 
 class DshConnection:
@@ -489,6 +668,8 @@ def run_turn(args, env_path, progress):
         value for value in (config["key"], *config["native"]["keys"], os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
         if isinstance(value, str) and value
     }
+    if args.agent == "pi":
+        secrets.update(pi_collect_secrets())
     env = os.environ.copy()
     env["AGENT_CLI_NESTED"] = "1"
     guard = session_guard(env_path, args.agent, session, cwd) if session else nullcontext()
@@ -509,9 +690,13 @@ def run_turn(args, env_path, progress):
                                    args.claude_auto_review, secrets)
             elif args.agent == "dsh":
                 reply = run_dsh(config, cwd, env, Path(temp), model, effort, session, prompt, args.timeout, progress)
+            elif args.agent == "pi":
+                reply = run_pi(config, env_path, cwd, env, model, args.effort or "", session, prompt, args.timeout,
+                               progress, args.pi_provider)
             else:
+                codex_tier = "fast" if getattr(args, "fast", False) else getattr(args, "service_tier", None)
                 reply = run_codex(config, cwd, env, Path(temp), model, effort, session, prompt, args.timeout, progress,
-                                  args.codex_sandbox)
+                                  args.codex_sandbox, service_tier=codex_tier)
             session_id, output, usage, additional = reply
             if progress:
                 if isinstance(output, str) and output.strip():
@@ -565,6 +750,11 @@ def main():
                      help="start Claude in auto mode with Antigravity reviewing nontrivial shell commands")
     run.add_argument("--codex-sandbox", choices=CODEX_SANDBOX_MODES,
                      help="override Codex CLI sandbox policy (read-only, workspace-write, danger-full-access)")
+    run.add_argument("--pi-provider", help="override Pi provider (default: google-ai-ultra)")
+    run.add_argument("--fast", action="store_true",
+                     help="Codex CLI only: enable fast mode (-c service_tier=fast)")
+    run.add_argument("--service-tier", choices=("fast", "priority", "default"),
+                     help="Codex CLI only: override service_tier (defaults to ~/.codex/config.toml)")
     run.add_argument("--progress", action="store_true", help="emit progress milestones on stderr and to a private run log")
     run.add_argument("--display-stream", action="store_true", help="stream visible reply and tool events to stderr without storing them")
     run.add_argument("--workbench", action=argparse.BooleanOptionalAction,
@@ -581,6 +771,22 @@ def main():
     monitor.add_argument("log", type=Path)
     review = commands.add_parser("review", help="return one decision to a pending Claude shell review")
     review.add_argument("--socket", type=Path, required=True)
+    gemini_route = commands.add_parser("gemini-route", help="decide whether Gemini subagents should use pi or native AGY")
+    gemini_route.add_argument("--model")
+    gemini_route.add_argument("--effort")
+    gemini_route.add_argument("--provider")
+    gemini_route.add_argument("--cwd")
+    gemini_route.add_argument("--clear-quota-cooldown", action="store_true")
+    gemini_route.add_argument("--set-prefer-pi", choices=("true", "false", "auto"),
+                              help="persist PI_PREFER_FOR_GEMINI_SUBAGENT in .env")
+    gpt_route = commands.add_parser("gpt-route", help="decide whether GPT models should use pi or Codex CLI")
+    gpt_route.add_argument("--model")
+    gpt_route.add_argument("--effort")
+    gpt_route.add_argument("--provider")
+    gpt_route.add_argument("--cwd")
+    gpt_route.add_argument("--clear-quota-cooldown", action="store_true")
+    gpt_route.add_argument("--set-prefer-pi", choices=("true", "false", "auto"),
+                           help="persist PI_PREFER_FOR_GPT in .env")
     args = parser.parse_args()
     env_path = args.env_file.expanduser().absolute()
     progress = None
@@ -617,6 +823,45 @@ def main():
                 answer_review(args.socket)
             except (KeyError, ValueError, TypeError) as error:
                 raise AgentError(f"未提交审查决定：{error}") from None
+        elif args.command == "gemini-route":
+            cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+            if args.set_prefer_pi is not None:
+                val = "" if args.set_prefer_pi == "auto" else args.set_prefer_pi
+                update_env(env_path, {"PI_PREFER_FOR_GEMINI_SUBAGENT": val})
+            _, values = read_env(env_path)
+            config = agent_config("pi", values, cwd)
+            target_provider = args.provider or config.get("provider") or "google-ai-ultra"
+            if args.clear_quota_cooldown:
+                clear_pi_quota_state(env_path, provider=target_provider)
+            info = pi_google_subscription_status(
+                config["bin"], env_path=env_path, cwd=cwd,
+                provider_override=args.provider or config.get("provider") or None,
+                requested_model=args.model or config.get("model"),
+                requested_effort=args.effort or config.get("effort"),
+                prefer_enabled=config.get("prefer_pi_enabled", True),
+                prefer_setting=config.get("prefer_pi_setting", "auto"),
+            )
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+        elif args.command == "gpt-route":
+            cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
+            if args.set_prefer_pi is not None:
+                val = "" if args.set_prefer_pi == "auto" else args.set_prefer_pi
+                update_env(env_path, {"PI_PREFER_FOR_GPT": val})
+            _, values = read_env(env_path)
+            config = agent_config("pi", values, cwd)
+            codex_cfg = agent_config("codex", values, cwd)
+            if args.clear_quota_cooldown:
+                target_provider = args.provider or pi_openai_provider(config["bin"], cwd=cwd)[0]
+                clear_pi_quota_state(env_path, provider=target_provider)
+            info = pi_gpt_status(
+                config["bin"], codex_bin=codex_cfg["bin"], env_path=env_path, cwd=cwd,
+                provider_override=args.provider,
+                requested_model=args.model or codex_cfg.get("model") or "gpt-5.4",
+                requested_effort=args.effort or codex_cfg.get("effort") or "high",
+                prefer_enabled=config.get("prefer_pi_gpt_enabled", True),
+                prefer_setting=config.get("prefer_pi_gpt_setting", "auto"),
+            )
+            print(json.dumps(info, ensure_ascii=False, indent=2))
         else:
             agents = (args.agent,) if args.agent else AGENTS
             cwd = Path.cwd()
@@ -627,7 +872,7 @@ def main():
                 info = []
                 for agent in agents:
                     try:
-                        info.append(native_status(agent, agent_config(agent, values, cwd), cwd))
+                        info.append(native_status(agent, agent_config(agent, values, cwd), cwd, env_path=env_path))
                     except AgentError as error:
                         info.append({"agent": agent, "error": str(error)})
                 print(json.dumps({"env_file": str(env_path), "agents": info}, ensure_ascii=False, indent=2))

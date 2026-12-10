@@ -32,6 +32,8 @@
       --claude-soft: rgba(194, 89, 52, 0.12);
       --dsh: #4f46e5;
       --dsh-soft: rgba(79, 70, 229, 0.12);
+      --pi: #2563eb;
+      --pi-soft: rgba(37, 99, 235, 0.12);
 
       --code-bg: #f4f6f9;
       --code-head: #eaeef4;
@@ -70,6 +72,8 @@
       --claude-soft: rgba(240, 148, 114, 0.15);
       --dsh: #818cf8;
       --dsh-soft: rgba(129, 140, 248, 0.16);
+      --pi: #60a5fa;
+      --pi-soft: rgba(96, 165, 250, 0.16);
 
       --code-bg: #111824;
       --code-head: #192231;
@@ -356,6 +360,7 @@
     .p-icon.codex { background: var(--codex-soft); color: var(--codex); }
     .p-icon.claude { background: var(--claude-soft); color: var(--claude); }
     .p-icon.dsh { background: var(--dsh-soft); color: var(--dsh); }
+    .p-icon.pi { background: var(--pi-soft); color: var(--pi); }
     .p-icon svg { width: 11px; height: 11px; }
 
     /* Status Dot */
@@ -607,7 +612,7 @@
       padding: 7px 9px; font-size: 12.5px; outline: none; width: 100%;
     }
     .field input:focus, .field textarea:focus { border-color: var(--accent); background: var(--bg); }
-    .provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .provider-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
     .provider-card {
       border: 1px solid var(--border); background: var(--bg-sub); border-radius: var(--radius-md);
       padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px;
@@ -748,6 +753,9 @@
           <button type="button" class="provider-card" data-agent="dsh">
             <span class="p-icon dsh"></span><span>DeepSeek</span>
           </button>
+          <button type="button" class="provider-card" data-agent="pi">
+            <span class="p-icon pi"></span><span>Pi (Gemini/GPT)</span>
+          </button>
         </div>
       </div>
       <div class="field-row">
@@ -789,6 +797,7 @@
         codex: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3.2 3L3 11"/><path d="M8.5 11H13"/></svg>`,
         claude: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4"/></svg>`,
         dsh: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10c2-4 4-4 6 0s4 4 6 0"/><path d="M2 6c2-3 4-3 6 0s4 3 6 0" opacity=".6"/></svg>`,
+        pi: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.2C8.5 5.4 10.6 7.5 13.8 8C10.6 8.5 8.5 10.6 8 13.8C7.5 10.6 5.4 8.5 2.2 8C5.4 7.5 7.5 5.4 8 2.2Z"/></svg>`,
       };
 
       const MIN_SIDEBAR = 58;
@@ -1048,7 +1057,7 @@
         const inp = u.input_tokens ?? u.inputTokens;
         const cached = u.cached_input_tokens ?? u.cache_read_input_tokens ?? u.cachedInputTokens ?? 0;
         const out = u.output_tokens ?? u.outputTokens;
-        const reason = u.reasoning_output_tokens ?? u.reasoningOutputTokens ?? 0;
+        const reason = u.reasoning_output_tokens ?? u.reasoningOutputTokens ?? u.reasoning_tokens ?? u.reasoning ?? 0;
         const parts = [];
         if (inp != null) parts.push(`in ${inp.toLocaleString()}`);
         if (out != null) parts.push(`out ${out.toLocaleString()}`);
@@ -1300,6 +1309,20 @@
         pollNow();
       });
 
+      function displaySessionName(s) {
+        if (!s) return "";
+        if (s.agent === "pi" && s.model) {
+          const raw = String(s.name || "").trim();
+          if (raw.startsWith("Pi - ")) return raw;
+          const m = raw.match(/^(?:Gemini \(Pi\)|Pi)(?:\s+(\d+))?$/);
+          if (!raw || m) {
+            const suffix = m && m[1] ? ` ${m[1]}` : "";
+            return `Pi - ${s.model}${suffix}`;
+          }
+        }
+        return s.name || "";
+      }
+
       function filteredSessions() {
         const q = state.query.trim().toLowerCase();
         return state.sessions.filter((s) => {
@@ -1307,7 +1330,7 @@
           if (state.filter === "running" && !s.busy) return false;
           if (state.filter === "archived" && !s.archived) return false;
           if (!q) return true;
-          const hay = `${s.name} ${s.cli} ${s.model} ${s.effort} ${s.cwd} ${s.preview || ""}`.toLowerCase();
+          const hay = `${displaySessionName(s)} ${s.cli} ${s.model} ${s.effort} ${s.cwd} ${s.preview || ""}`.toLowerCase();
           return hay.includes(q);
         });
       }
@@ -1332,11 +1355,12 @@
         list.forEach((s, idx) => {
           const btn = document.createElement("button");
           btn.className = "session-card" + (state.active && state.active.id === s.id ? " active" : "");
+          const label = displaySessionName(s);
           const icon = PROVIDER_SVGS[s.agent] || PROVIDER_SVGS.codex;
           const preview = s.preview ? `<div class="sc-preview">${escapeHtml(s.preview)}</div>` : "";
           const elapsedStr = s.elapsed != null ? `${s.elapsed}s` : (s.busy ? "运行中" : "");
           const turnBadge = s.turn_count > 1 ? `<span class="sc-turns">${s.turn_count}轮</span>` : "";
-          btn.title = `${s.name} · ${s.model} (${s.effort}) · ${statusLabel(s.status)}${s.preview ? "\n" + s.preview : ""}`;
+          btn.title = `${label} · ${s.model} (${s.effort}) · ${statusLabel(s.status)}${s.preview ? "\n" + s.preview : ""}`;
 
           btn.innerHTML = `
             <div class="sc-rail">
@@ -1348,7 +1372,7 @@
               <div class="sc-top">
                 <div class="sc-title-wrap">
                   <span class="p-icon ${escapeHtml(s.agent)}">${icon}</span>
-                  <span class="sc-name">${escapeHtml(s.name)}</span>
+                  <span class="sc-name">${escapeHtml(label)}</span>
                   <span class="dot ${escapeHtml(s.status)}"></span>
                 </div>
                 <span class="sc-time tabular">${escapeHtml(relativeTime(s.updated_at))}</span>
@@ -1406,7 +1430,7 @@
         activeIcon.className = `p-icon ${active.agent}`;
         activeIcon.innerHTML = PROVIDER_SVGS[active.agent] || PROVIDER_SVGS.codex;
         activeIcon.hidden = false;
-        activeName.textContent = active.name;
+        activeName.textContent = displaySessionName(active);
         modelPill.textContent = `${active.model} · ${active.effort}`;
         modelPill.title = `${active.cli} · ${active.model} (${active.effort})`;
         modelPill.hidden = false;
@@ -1553,7 +1577,7 @@
           const head = document.createElement("div");
           head.className = "reply-head";
           const icon = PROVIDER_SVGS[active.agent] || PROVIDER_SVGS.codex;
-          head.innerHTML = `<span class="reply-who"><span class="p-icon ${escapeHtml(active.agent)}">${icon}</span><span>${escapeHtml(active.name)}</span></span>`;
+          head.innerHTML = `<span class="reply-who"><span class="p-icon ${escapeHtml(active.agent)}">${icon}</span><span>${escapeHtml(displaySessionName(active))}</span></span>`;
 
           const actions = document.createElement("span");
           actions.className = "reply-actions";
@@ -1602,7 +1626,7 @@
                 </svg>
               </div>
               <h3>${escapeHtml(shortScope(state.scope))} · 独立工作台</h3>
-              <p>本工作台与当前 Antigravity 对话独立绑定，仅展示本对话发起的 Codex / Claude / DeepSeek 运行记录。</p>
+              <p>本工作台与当前 Antigravity 对话独立绑定，仅展示本对话发起的 Codex / Claude / DeepSeek / Pi 运行记录。</p>
               <button id="empty-new-btn" class="new-btn">＋ 新建 Agent 会话</button>
             </div>`;
           const eb = $("empty-new-btn");
