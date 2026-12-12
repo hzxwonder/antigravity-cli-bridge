@@ -672,18 +672,32 @@ def run_turn(args, env_path, progress):
         secrets.update(pi_collect_secrets())
     env = os.environ.copy()
     env["AGENT_CLI_NESTED"] = "1"
+    codex_tier = None
+    effective_service_tier = None
+    if args.agent == "codex":
+        codex_tier = "fast" if getattr(args, "fast", False) else getattr(args, "service_tier", None)
+        native_tier = (config.get("service_tier") or config["native"].get("service_tier") or "").strip().lower()
+        if codex_tier == "default":
+            effective_service_tier = None
+        else:
+            effective_service_tier = codex_tier or (native_tier if native_tier in ("fast", "priority") else None)
+
     guard = session_guard(env_path, args.agent, session, cwd) if session else nullcontext()
     try:
         with guard as known_record, tempfile.TemporaryDirectory(prefix="agent-cli-") as temp:
             if progress:
                 progress.secrets = sorted(secrets, key=len, reverse=True)
-                progress.emit("configured", model=redact(model, secrets), effort=redact(effort, secrets))
+                cfg_meta = {"model": redact(model, secrets), "effort": redact(effort, secrets)}
+                if effective_service_tier:
+                    cfg_meta["service_tier"] = effective_service_tier
+                progress.emit("configured", **cfg_meta)
                 if args.workbench:
                     scope = args.workbench_scope or os.getenv("ANTIGRAVITY_CONVERSATION_ID") or "default"
                     db_path = env_path.parent / ".agent-cli" / "workbench.sqlite3"
                     progress.attach_workbench(
                         db_path, scope, cwd, redact(model, secrets), redact(effort, secrets), prompt,
                         native_id=session, existing_session_id=args.workbench_session,
+                        service_tier=effective_service_tier,
                     )
             if args.agent == "claude":
                 reply = run_claude(config, cwd, env, Path(temp), model, effort, session, prompt, args.timeout, progress,
@@ -694,10 +708,11 @@ def run_turn(args, env_path, progress):
                 reply = run_pi(config, env_path, cwd, env, model, args.effort or "", session, prompt, args.timeout,
                                progress, args.pi_provider)
             else:
-                codex_tier = "fast" if getattr(args, "fast", False) else getattr(args, "service_tier", None)
                 reply = run_codex(config, cwd, env, Path(temp), model, effort, session, prompt, args.timeout, progress,
                                   args.codex_sandbox, service_tier=codex_tier)
             session_id, output, usage, additional = reply
+            if effective_service_tier:
+                additional["service_tier"] = effective_service_tier
             if progress:
                 if isinstance(output, str) and output.strip():
                     progress.once("first_output")

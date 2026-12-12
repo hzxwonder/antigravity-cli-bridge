@@ -95,7 +95,8 @@ class WorkbenchStore:
                 error_text TEXT,
                 progress_file TEXT,
                 terminal_session TEXT,
-                owner_pid INTEGER
+                owner_pid INTEGER,
+                service_tier TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_sessions_scope_updated
                 ON sessions(scope, updated_at DESC);
@@ -123,6 +124,8 @@ class WorkbenchStore:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(sessions)").fetchall()}
         if "owner_pid" not in cols:
             self.conn.execute("ALTER TABLE sessions ADD COLUMN owner_pid INTEGER")
+        if "service_tier" not in cols:
+            self.conn.execute("ALTER TABLE sessions ADD COLUMN service_tier TEXT")
 
     def _bump(self):
         self.conn.execute(
@@ -154,6 +157,7 @@ class WorkbenchStore:
         progress_file=None,
         terminal_session=None,
         owner_pid=None,
+        service_tier=None,
     ):
         scope = str(scope or "default")
         ts = now_ms()
@@ -190,10 +194,12 @@ class WorkbenchStore:
                         archived = 0, updated_at = ?, error_text = NULL,
                         progress_file = COALESCE(?, progress_file),
                         terminal_session = COALESCE(?, terminal_session),
-                        owner_pid = ?
+                        owner_pid = ?,
+                        service_tier = ?
                     WHERE id = ?
                     """,
-                    (updated_name, model, effort, str(cwd), ts, progress_file, terminal_session, owner_pid, sid),
+                    (updated_name, model, effort, str(cwd), ts, progress_file, terminal_session, owner_pid,
+                     service_tier or None, sid),
                 )
             else:
                 names = {
@@ -213,12 +219,13 @@ class WorkbenchStore:
                     INSERT INTO sessions (
                         id, scope, agent, name, cli, model, effort, cwd, native_id,
                         status, busy, archived, created_at, updated_at,
-                        progress_file, terminal_session, owner_pid
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 1, 0, ?, ?, ?, ?, ?)
+                        progress_file, terminal_session, owner_pid, service_tier
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', 1, 0, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         sid, scope, agent, name, cli_label, model, effort, str(cwd),
                         native_id, ts, ts, progress_file, terminal_session, owner_pid,
+                        service_tier or None,
                     ),
                 )
 
@@ -432,6 +439,7 @@ class WorkbenchStore:
             "error_text": row["error_text"],
             "progress_file": row["progress_file"],
             "terminal_session": row["terminal_session"],
+            "service_tier": row["service_tier"] if "service_tier" in row.keys() else None,
         }
 
     def get_prefs(self, scope):

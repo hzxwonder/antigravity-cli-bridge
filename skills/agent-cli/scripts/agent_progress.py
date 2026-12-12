@@ -64,7 +64,7 @@ class Progress:
         return text
 
     def attach_workbench(self, db_path, scope, cwd, model, effort, prompt, *,
-                         native_id=None, existing_session_id=None):
+                         native_id=None, existing_session_id=None, service_tier=None):
         try:
             store = WorkbenchStore(db_path)
             sid, auto_open = store.open_session(
@@ -74,6 +74,7 @@ class Progress:
                 progress_file=str(self.path),
                 terminal_session=self.terminal,
                 owner_pid=os.getpid(),
+                service_tier=service_tier,
             )
         except (OSError, sqlite3.Error):
             self.emit("workbench_unavailable")

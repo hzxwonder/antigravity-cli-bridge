@@ -237,6 +237,7 @@ def record_pi_quota_issue(env_path, provider, status, reason, cooldown_seconds=3
     providers = _load_pi_quota_map(path)
     payload = {
         "provider": provider,
+        "service_tier": native.get("service_tier", "") if agent == "codex" else "",
         "status": status,
         "reason": reason,
         "recorded_at": now,
@@ -486,7 +487,7 @@ def codex_settings():
         if stripped.startswith("["):
             break
         match = ASSIGNMENT.fullmatch(stripped)
-        if match and match[1] in ("model", "model_reasoning_effort", "openai_base_url", "model_provider"):
+        if match and match[1] in ("model", "model_reasoning_effort", "openai_base_url", "model_provider", "service_tier"):
             try:
                 data[match[1]] = parse_value(match[2])
             except ValueError:
@@ -587,6 +588,7 @@ def native_details(agent, cwd):
             effort=text_value(native.get("model_reasoning_effort")) or "medium",
             base=details["base"] or text_value(native.get("openai_base_url")),
             provider=text_value(native.get("model_provider")),
+            service_tier=text_value(native.get("service_tier")),
         )
     return details
 
@@ -631,6 +633,7 @@ def agent_config(agent, values, cwd):
         "base": configured["BASE_URL"],
         "header": header,
         "provider": provider,
+        "service_tier": native.get("service_tier", "") if agent == "codex" else "",
         "prefer_pi_setting": prefer_raw or "auto",
         "prefer_pi_enabled": parse_bool_flag(prefer_raw, default=True),
         "prefer_pi_gpt_setting": prefer_gpt_raw or "auto",

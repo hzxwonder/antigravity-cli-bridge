@@ -35,6 +35,7 @@ def configured_defaults():
                 "model": cfg.get("model") or "",
                 "effort": cfg.get("effort") or "",
                 "available": bool(cfg.get("bin")),
+                "service_tier": cfg.get("service_tier") or "",
             }
         except Exception:
             out[agent] = {"model": "", "effort": "", "available": False}
@@ -93,6 +94,8 @@ TOOLS = [
                 "cwd": {"type": "string"},
                 "model": {"type": "string"},
                 "effort": {"type": "string"},
+                "fast": {"type": "boolean"},
+                "service_tier": {"type": "string", "enum": ["fast", "priority", "default"]},
                 "prompt": {"type": "string"},
                 "sidebar_width": {"type": "integer"},
                 "sidebar_collapsed": {"type": "boolean"},
@@ -140,6 +143,7 @@ def launch_followup_turn(store, args):
         scope = existing["scope"]
         native_id = existing["native_id"]
         target_sid = existing["id"]
+        tier = args.get("service_tier") or ("fast" if args.get("fast") else existing.get("service_tier"))
     else:
         agent = args.get("agent") or "codex"
         if agent not in AGENT_LABELS:
@@ -152,6 +156,7 @@ def launch_followup_turn(store, args):
         scope = args.get("scope") or os.getenv("ANTIGRAVITY_CONVERSATION_ID") or "default"
         native_id = None
         target_sid = None
+        tier = "fast" if args.get("fast") else args.get("service_tier")
 
     cli_script = SCRIPTS_DIR / "agent_cli.py"
     command = [
@@ -162,6 +167,8 @@ def launch_followup_turn(store, args):
         command += ["--model", model]
     if effort:
         command += ["--effort", effort]
+    if agent == "codex" and tier in ("fast", "priority", "default"):
+        command += ["--service-tier", tier]
     if target_sid:
         command += ["--workbench-session", target_sid]
     if native_id:

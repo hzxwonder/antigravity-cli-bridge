@@ -25,6 +25,9 @@
       --err-soft: rgba(220, 38, 38, 0.11);
       --warn: #b45309;
       --warn-soft: rgba(180, 83, 9, 0.12);
+      --fast-bg: rgba(245, 158, 11, 0.12);
+      --fast-fg: #b45309;
+      --fast-bd: rgba(217, 119, 6, 0.24);
 
       --codex: #059669;
       --codex-soft: rgba(5, 150, 105, 0.12);
@@ -65,6 +68,9 @@
       --err-soft: rgba(248, 113, 113, 0.14);
       --warn: #fbbf24;
       --warn-soft: rgba(251, 191, 36, 0.14);
+      --fast-bg: rgba(251, 191, 36, 0.14);
+      --fast-fg: #fbbf24;
+      --fast-bd: rgba(251, 191, 36, 0.28);
 
       --codex: #34d399;
       --codex-soft: rgba(52, 211, 153, 0.15);
@@ -295,6 +301,13 @@
       background: var(--bg-elev); color: var(--fg-sub); border-radius: 4px;
       padding: 0 4px; font-size: 10px;
     }
+    .sc-fast {
+      display: inline-flex; align-items: center; gap: 2px;
+      background: var(--fast-bg); color: var(--fast-fg); border: 1px solid var(--fast-bd);
+      border-radius: 999px; padding: 0 5px; font-size: 9.5px; font-weight: 650; line-height: 1.45;
+      white-space: nowrap;
+    }
+    .sc-fast svg { width: 9px; height: 9px; flex-shrink: 0; }
 
     /* TIER 2: COMPACT (109px – 205px) */
     .sidebar[data-tier="compact"] .brand-label { display: none; }
@@ -306,6 +319,7 @@
     .sidebar[data-tier="compact"] .sc-preview { display: none; }
     .sidebar[data-tier="compact"] .sc-time { display: none; }
     .sidebar[data-tier="compact"] .sc-turns { display: none; }
+    .sidebar[data-tier="compact"] .sc-fast { display: none; }
     .sidebar[data-tier="compact"] .sc-name { font-size: 12px; }
     .sidebar[data-tier="compact"] .sc-foot { font-size: 10px; }
 
@@ -397,6 +411,14 @@
       background: var(--bg-elev); padding: 2px 7px; border-radius: 6px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    .fast-pill {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 10.5px; font-weight: 650; line-height: 1.2;
+      padding: 2px 7px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+      background: var(--fast-bg); color: var(--fast-fg); border: 1px solid var(--fast-bd);
+    }
+    .fast-pill[hidden] { display: none; }
+    .fast-pill svg { width: 10px; height: 10px; flex-shrink: 0; }
     .status-pill {
       display: inline-flex; align-items: center; gap: 5px;
       font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
@@ -626,6 +648,19 @@
       border-radius: 5px; padding: 1px 7px; font-size: 11px;
     }
     .effort-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .fast-toggle-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .fast-toggle-row[hidden] { display: none; }
+    .fast-toggle {
+      display: inline-flex; align-items: center; gap: 4px;
+      border: 1px solid var(--border); background: var(--bg-sub); color: var(--fg-sub);
+      border-radius: 999px; padding: 3px 10px; font-size: 11.5px; font-weight: 580;
+    }
+    .fast-toggle:hover { border-color: var(--fast-bd); color: var(--fast-fg); }
+    .fast-toggle[aria-pressed="true"] {
+      background: var(--fast-bg); color: var(--fast-fg); border-color: var(--fast-bd); font-weight: 650;
+    }
+    .fast-toggle svg { width: 11px; height: 11px; flex-shrink: 0; }
+    .fast-toggle-hint { font-size: 11px; color: var(--fg-muted); }
     .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 
     .toast {
@@ -699,6 +734,7 @@
             <span id="active-icon" class="p-icon codex" hidden></span>
             <span id="active-name" class="active-name">Agent 工作台</span>
             <span id="model-pill" class="model-pill" hidden></span>
+            <span id="fast-pill" class="fast-pill" hidden></span>
             <span id="status-pill" class="status-pill">空闲</span>
           </div>
         </div>
@@ -774,6 +810,13 @@
           </div>
         </div>
       </div>
+      <div id="new-fast-wrap" class="fast-toggle-row" hidden>
+        <button type="button" id="new-fast-btn" class="fast-toggle" aria-pressed="false">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.2 1.5L3.5 9h4l-.7 5.5L12.5 7h-4l.7-5.5z"/></svg>
+          <span>Fast 模式</span>
+        </button>
+        <span class="fast-toggle-hint">为 Codex 启用低延迟加速通道</span>
+      </div>
       <div class="field">
         <label for="new-cwd">工作目录（绝对路径）</label>
         <input id="new-cwd" type="text" placeholder="/path/to/project">
@@ -793,6 +836,7 @@
 
   <script>
     (() => {
+      const BOLT_SVG = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M9.2 1.5L3.5 9h4l-.7 5.5L12.5 7h-4l.7-5.5z"/></svg>`;
       const PROVIDER_SVGS = {
         codex: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3.2 3L3 11"/><path d="M8.5 11H13"/></svg>`,
         claude: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4"/></svg>`,
@@ -857,6 +901,7 @@
       const activeIcon = $("active-icon");
       const activeName = $("active-name");
       const modelPill = $("model-pill");
+      const fastPill = $("fast-pill");
       const statusPill = $("status-pill");
       const metabar = $("metabar");
       const searchInput = $("search-input");
@@ -1323,6 +1368,10 @@
         return s.name || "";
       }
 
+      function isFastSession(s) {
+        return Boolean(s && s.agent === "codex" && (s.service_tier === "fast" || s.service_tier === "priority"));
+      }
+
       function filteredSessions() {
         const q = state.query.trim().toLowerCase();
         return state.sessions.filter((s) => {
@@ -1330,7 +1379,8 @@
           if (state.filter === "running" && !s.busy) return false;
           if (state.filter === "archived" && !s.archived) return false;
           if (!q) return true;
-          const hay = `${displaySessionName(s)} ${s.cli} ${s.model} ${s.effort} ${s.cwd} ${s.preview || ""}`.toLowerCase();
+          const fastKw = isFastSession(s) ? `fast ${s.service_tier || ""}` : "";
+          const hay = `${displaySessionName(s)} ${s.cli} ${s.model} ${s.effort} ${fastKw} ${s.cwd} ${s.preview || ""}`.toLowerCase();
           return hay.includes(q);
         });
       }
@@ -1359,8 +1409,10 @@
           const icon = PROVIDER_SVGS[s.agent] || PROVIDER_SVGS.codex;
           const preview = s.preview ? `<div class="sc-preview">${escapeHtml(s.preview)}</div>` : "";
           const elapsedStr = s.elapsed != null ? `${s.elapsed}s` : (s.busy ? "运行中" : "");
+          const fastActive = isFastSession(s);
+          const fastBadge = fastActive ? `<span class="sc-fast" title="Codex Fast 模式（${escapeHtml(s.service_tier)}）">${BOLT_SVG}Fast</span>` : "";
           const turnBadge = s.turn_count > 1 ? `<span class="sc-turns">${s.turn_count}轮</span>` : "";
-          btn.title = `${label} · ${s.model} (${s.effort}) · ${statusLabel(s.status)}${s.preview ? "\n" + s.preview : ""}`;
+          btn.title = `${label} · ${s.model} (${s.effort}${fastActive ? " · Fast" : ""}) · ${statusLabel(s.status)}${s.preview ? "\n" + s.preview : ""}`;
 
           btn.innerHTML = `
             <div class="sc-rail">
@@ -1380,7 +1432,7 @@
               ${preview}
               <div class="sc-foot">
                 <span class="sc-model">${escapeHtml(s.model)} · ${escapeHtml(s.effort)}</span>
-                <span class="sc-right-meta">${turnBadge}<span class="tabular">${escapeHtml(elapsedStr)}</span></span>
+                <span class="sc-right-meta">${fastBadge}${turnBadge}<span class="tabular">${escapeHtml(elapsedStr)}</span></span>
               </div>
             </div>
           `;
@@ -1417,23 +1469,30 @@
           activeIcon.hidden = true;
           activeName.textContent = "Agent 工作台";
           modelPill.hidden = true;
+          fastPill.hidden = true;
           statusPill.className = "status-pill";
           statusPill.textContent = "空闲";
           metabar.hidden = true;
           archiveBtn.hidden = true;
           deleteBtn.hidden = true;
           sendBtn.disabled = true;
-          composerHint.textContent = `${shortScope(state.scope)} · 点击「＋ 新建」或在对话中调用 Codex / Claude / DeepSeek`;
+          composerHint.textContent = `${shortScope(state.scope)} · 点击「＋ 新建」或在对话中调用 Codex / Claude / DeepSeek / Pi`;
           return;
         }
 
+        const fastActive = isFastSession(active);
         activeIcon.className = `p-icon ${active.agent}`;
         activeIcon.innerHTML = PROVIDER_SVGS[active.agent] || PROVIDER_SVGS.codex;
         activeIcon.hidden = false;
         activeName.textContent = displaySessionName(active);
         modelPill.textContent = `${active.model} · ${active.effort}`;
-        modelPill.title = `${active.cli} · ${active.model} (${active.effort})`;
+        modelPill.title = `${active.cli} · ${active.model} (${active.effort}${fastActive ? " · Fast" : ""})`;
         modelPill.hidden = false;
+        fastPill.hidden = !fastActive;
+        if (fastActive) {
+          fastPill.innerHTML = `${BOLT_SVG}<span>Fast</span>`;
+          fastPill.title = `Codex Fast 模式（service_tier=${active.service_tier}）`;
+        }
 
         const sec = liveElapsedText(active);
         statusPill.className = `status-pill tabular ${active.status}`;
@@ -1493,8 +1552,8 @@
 
         sendBtn.disabled = active.busy || !promptInput.value.trim();
         composerHint.textContent = active.busy
-          ? `${active.model} 正在运行中…`
-          : `续聊 · ${active.cli} (${active.model} · ${active.effort}) · Enter 发送`;
+          ? `${active.model}${fastActive ? " · Fast" : ""} 正在运行中…`
+          : `续聊 · ${active.cli} (${active.model} · ${active.effort}${fastActive ? " · Fast" : ""}) · Enter 发送`;
       }
 
       function buildEntryElement(e, active, turnIdx) {
@@ -1840,6 +1899,8 @@
       const newModal = $("new-modal");
       const newModelInput = $("new-model");
       const newEffortInput = $("new-effort");
+      const newFastWrap = $("new-fast-wrap");
+      const newFastBtn = $("new-fast-btn");
       const newCwdInput = $("new-cwd");
       const newPromptInput = $("new-prompt");
 
@@ -1851,6 +1912,9 @@
         const def = state.defaults[agent] || {};
         newModelInput.value = def.model || "";
         newEffortInput.value = def.effort || "high";
+        newFastWrap.hidden = agent !== "codex";
+        const defFast = agent === "codex" && (def.service_tier === "fast" || def.service_tier === "priority");
+        newFastBtn.setAttribute("aria-pressed", defFast ? "true" : "false");
         syncEffortChips();
       }
 
@@ -1888,6 +1952,10 @@
         });
       });
       newEffortInput.addEventListener("input", syncEffortChips);
+      newFastBtn.addEventListener("click", () => {
+        const pressed = newFastBtn.getAttribute("aria-pressed") === "true";
+        newFastBtn.setAttribute("aria-pressed", pressed ? "false" : "true");
+      });
 
       $("modal-launch").addEventListener("click", async () => {
         const prompt = newPromptInput.value.trim();
@@ -1897,7 +1965,7 @@
         const btn = $("modal-launch");
         btn.disabled = true;
         try {
-          await callTool("agent_cli_action", {
+          const payload = {
             action: "send_turn",
             agent: state.newAgent,
             cwd,
@@ -1905,7 +1973,14 @@
             effort: newEffortInput.value.trim() || undefined,
             scope: state.scope || state.boundScope || undefined,
             prompt,
-          });
+          };
+          if (state.newAgent === "codex") {
+            const wantFast = newFastBtn.getAttribute("aria-pressed") === "true";
+            const defTier = ((state.defaults.codex || {}).service_tier || "").toLowerCase();
+            if (wantFast) payload.fast = true;
+            else if (defTier === "fast" || defTier === "priority") payload.service_tier = "default";
+          }
+          await callTool("agent_cli_action", payload);
           closeNewModal();
           state.selectedId = null;
           state.version = null;
